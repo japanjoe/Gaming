@@ -104,6 +104,18 @@ body {
     cursor: pointer;
     margin-top: 20px;
 }
+#shop-overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.92);display:none;flex-direction:column;align-items:center;justify-content:center;z-index:999999;overflow-y:auto;padding:20px;box-sizing:border-box}
+#shop-overlay h2{color:#0f0;font-family:'Metal Mania',cursive;font-size:32px;text-shadow:0 0 10px #0f0;margin:10px 0}
+#shop-keeper-row{display:flex;align-items:center;gap:16px;margin-bottom:16px}
+#shop-cards{display:flex;flex-direction:column;gap:12px;width:100%;max-width:420px}
+.shop-card{background:#111;border:2px solid #0f0;border-radius:10px;padding:14px;cursor:pointer;display:flex;align-items:center;gap:14px;-webkit-tap-highlight-color:transparent}
+.shop-card:active{background:#0f0;color:#000}
+.shop-card canvas{flex-shrink:0}
+.shop-card .title{font-size:20px;font-weight:bold;color:#0f0}
+.shop-card .desc{font-size:13px;color:#aaa;margin-top:4px}
+#shop-overlay.shop2 .shop-card .title{color:#ff0}
+#shop-overlay.shop2{border-color:#ff0
+}
 </style>
 </head>
 <body>
@@ -120,6 +132,14 @@ body {
         <button id="start-btn">START GAME</button>
         <p style="font-size:14px; margin-top:30px;">Desktop: WASD move, Mouse look, Click shoot<br>Mobile: Left stick move, Drag right to look, Shoot button</p>
     </div>
+</div>
+<div id="shop-overlay">
+  <div id="shop-keeper-row">
+    <canvas id="shop-keeper" width="48" height="72"></canvas>
+    <p id="shop-dialogue" style="color:#0f0;font-family:'Metal Mania',cursive;font-size:18px;max-width:260px;line-height:1.4"></p>
+  </div>
+  <h2 id="shop-title">CHOOSE A POWER-UP</h2>
+  <div id="shop-cards"></div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -787,6 +807,11 @@ function spawnBoss() {
             position: new THREE.Vector3(x, 2.5, z),
             lastAttack: 0
         });
+        if (player.wave > 7) {
+    enemy.health = Math.floor(enemy.health * 1.25);
+    enemy.maxHealth = enemy.health;
+    enemy.speed *= 1.1;
+        }
         showMessage("(JACK)");
     } catch(e) {
         console.error("Boss spawn failed", e);
@@ -835,6 +860,9 @@ function spawnWave() {
 
         for (let i = 0; i < bosses; i++) {
             spawnBoss();
+        }
+        if (player.wave === 4 || player.wave === 8) {
+        setTimeout(() => openShop(player.wave === 4 ? 1 : 2), 1200);
         }
         // Longhair enemies: 1 at wave 4, +1 each wave through 11
         if (player.wave >= 4) {
@@ -889,6 +917,11 @@ function spawnEnemy(type) {
         position: new THREE.Vector3(x, 1.5, z),
         lastAttack: 0
     };
+    if (player.wave > 7) {
+    enemy.health = Math.floor(enemy.health * 1.25);
+    enemy.maxHealth = enemy.health;
+    enemy.speed *= 1.1;
+    }
     scene.add(sprite);
     enemies.push(enemy);
 }
@@ -919,6 +952,11 @@ function spawnLonghair() {
         position: new THREE.Vector3(x, 1.5, z),
         lastAttack: 0
     };
+    if (player.wave > 7) {
+    enemy.health = Math.floor(enemy.health * 1.25);
+    enemy.maxHealth = enemy.health;
+    enemy.speed *= 1.1;
+    }
     scene.add(sprite);
     enemies.push(enemy);
 }
@@ -969,12 +1007,16 @@ function updateSpheres() {
         const dz = player.position.z - s.position.z;
         const dist = Math.sqrt(dx*dx + dz*dz);
         if (dist < 1.2) {
-            s.active = false;
-            scene.remove(s.mesh);
-            invincibleUntil = Date.now() + 5000;
-            showMessage("INVINCIBLE!");
-            setTimeout(() => { if (Date.now() >= invincibleUntil - 100) showMessage(""); }, 5000);
-        }
+    s.active = false;
+    scene.remove(s.mesh);
+    if (s.isHealth) {
+        player.health = Math.min(player.powerups.maxHealth, player.health + 10);
+        showMessage("+10 HEALTH");
+    } else {
+        invincibleUntil = Date.now() + 5000;
+        showMessage("INVINCIBLE!");
+        setTimeout(() => { if (Date.now() >= invincibleUntil - 100) showMessage(""); }, 5000);
+    }
     });
     spheres = spheres.filter(s => s.active);
 }
@@ -1018,7 +1060,7 @@ function shoot() {
         // Otherwise hit enemy
         const enemy = enemies.find(e => e.sprite === hit);
         if (enemy) {
-            enemy.health -= 15;
+            enemy.health -= Math.floor(15 * player.powerups.damageMult);
             // Flash effect
             enemy.sprite.material.color.setHex(0xff0000);
             setTimeout(() => enemy.sprite.material.color.setHex(0xffffff), 100);
@@ -1026,7 +1068,16 @@ function shoot() {
                 if (enemy.isBoss) playBossDeath(); else playDeathMeme();
                 scene.remove(enemy.sprite);
                 enemies = enemies.filter(e => e !== enemy);
-                player.score += 100;
+                player.score += Math.floor(100*player.powerups.scoreMult);
+                if (player.powerups.drops && Math.random() < 0.15) {
+    // simple red health orb at enemy position
+    const geo = new THREE.SphereGeometry(0.3, 8, 8);
+    const mat = new THREE.MeshLambertMaterial({ color: 0xff2222, emissive: 0x880000 });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.copy(enemy.position);
+    scene.add(mesh);
+    spheres.push({ mesh: mesh, position: enemy.position.clone(), active: true, isHealth: true });
+                }
                 updateHUD();
                 if (enemies.length === 0) {
                     if (player.wave >= 11) {
@@ -1110,7 +1161,7 @@ function updatePlayer(delta) {
         if (keys['KeyD'] || keys['ArrowRight']) moveX += 1;
     }
     if (moveX !== 0 || moveZ !== 0) {
-        const speed = 5;
+        const speed = 5 * player.powerups.speedMult;
         const yaw = player.yaw;
         const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
         const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
@@ -1351,6 +1402,54 @@ document.getElementById('start-screen').addEventListener('click', () => {
 } catch(e) {
     console.error("Init failed", e);
     alert("Game failed to load: " + e.message + "\nTry refreshing.");
+}
+const shopOverlay=document.getElementById('shop-overlay');
+const shopCards=document.getElementById('shop-cards');
+const shopTitle=document.getElementById('shop-title');
+const shopDialogue=document.getElementById('shop-dialogue');
+player.powerups={scoreMult:1,damageMult:1,speedMult:1,maxHealth:100,shield:false,shieldReady:true,regen:false};
+let shopIndex=0;
+const shop1= ;
+const shop2= ;
+function drawKeeper(c){const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.fillStyle='#1a1a2e';g.fillRect(0,0,48,72);g.fillStyle='#3d2314';g.fillRect(16,8,16,16);g.fillStyle='#f4c2a1';g.fillRect(18,10,12,10);g.fillStyle='#111';g.fillRect(21,13,2,2);g.fillRect(25,13,2,2);g.fillStyle='#e74c3c';g.fillRect(22,17,4,2);g.fillStyle='#000';g.fillRect(14,26,20,22);g.fillStyle='#fff';g.fillRect(16,28,4,8);g.fillRect(28,28,4,8);g.fillStyle='#3d2314';g.fillRect(10,48,10,16);g.fillRect(28,48,10,16);g.fillStyle='#8B4513';g.fillRect(12,64,8,8);g.fillRect(28,64,8,8);}
+function drawIconScore(c){const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.fillStyle='#0f0';g.font='bold 20px monospace';g.fillText('2x',4,16);g.fillStyle='#ff0';g.fillRect(8,22,16,14);g.fillStyle='#0f0';g.fillRect(10,24,12,10);}
+function drawIconDamage(c){const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.fillStyle='#f00';g.beginPath();g.moveTo(24,4);g.lineTo(30,20);g.lineTo(24,16);g.lineTo(18,20);g.closePath();g.fill();g.fillStyle='#fa0';g.fillRect(22,20,4,28);}
+function drawIconSpeedhp(c){const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.fillStyle='#0af';g.beginPath();g.arc(24,14,8,0,7);g.fill();g.fillStyle='#0f0';g.fillRect(18,26,12,14);g.fillStyle='#f00';g.fillRect(22,30,4,6);}
+function drawIconRegen(c){const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.strokeStyle='#f44';g.lineWidth=3;g.beginPath();g.arc(24,24,14,0.5,5.8);g.stroke();g.fillStyle='#f44';g.beginPath();g.moveTo(34,16);g.lineTo(40,22);g.lineTo(34,28);g.closePath();g.fill();}
+function drawIconDrops(c){const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.fillStyle='#f00';g.beginPath();g.arc(24,24,10,0,7);g.fill();g.fillStyle='#faa';g.fillRect(22,18,4,12);}
+function drawIconShield(c){const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.fillStyle='#4af';g.beginPath();g.arc(24,30,16,3.5,6.2);g.lineTo(24,8);g.closePath();g.fill();g.fillStyle='#adf';g.fillRect(20,26,8,10);}
+function openShop(num){
+ shopIndex=num;
+ shopOverlay.className=num===2?'shop2':'';
+ shopTitle.textContent=num===1?'CHOOSE YOUR POWER-UP':'SECOND CHOICE — PICK ONE';
+ shopDialogue.textContent=num===1?'"Yo, you beat the boss. Grab one of these before round four."':'"Boss down again. Last upgrade before the final stretch."';
+ const list=num===1?shop1:shop2;
+ shopCards.innerHTML='';
+ list.forEach(p=>{
+  const card=document.createElement('div');card.className='shop-card';
+  const cv=document.createElement('canvas');cv.width=48;cv.height=48;p.icon(cv);
+  const txt=document.createElement('div');
+  txt.innerHTML='<div class="title">'+p.title+'</div><div class="desc">'+p.desc+'</div>';
+  card.appendChild(cv);card.appendChild(txt);
+  card.addEventListener('click',()=>pickPowerup(p.id,num));
+  shopCards.appendChild(card);
+ });
+ shopOverlay.style.display='flex';
+ const ck=document.getElementById('shop-keeper');drawKeeper(ck);
+}
+function pickPowerup(id,num){
+ shopOverlay.style.display='none';
+ if(num===1){
+  if(id==='score')player.powerups.scoreMult=2;
+  if(id==='damage')player.powerups.damageMult=1.5;
+  if(id==='speedhp'){player.powerups.speedMult=2;player.powerups.maxHealth=200;player.health=200;}
+ }else{
+  if(id==='regen'){player.powerups.regen=true;setInterval(()=>{if(gameStarted&&!gameOver)player.health=Math.min(player.powerups.maxHealth,player.health+5);},10000);}
+  if(id==='drops')player.powerups.drops=true;
+  if(id==='shield')player.powerups.shield=true;
+ }
+ player.wave++;
+ setTimeout(spawnWave,800);
 }
 </script>
 </body>
